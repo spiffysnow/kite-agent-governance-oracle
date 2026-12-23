@@ -14,7 +14,11 @@ export class X402PaymentHandler {
    * Parse WWW-Authenticate header from HTTP 402 Payment Required response
    */
   public parseChallenge(headerValue: string): X402PaymentRequirement {
-    const parts = headerValue.split(",").map((s) => s.trim());
+    if (typeof headerValue !== "string" || headerValue.trim().length === 0) {
+      throw new Error("Invalid x402 challenge: empty WWW-Authenticate header");
+    }
+
+    const parts = headerValue.split(",").map((s) => s.trim()).filter((s) => s.length > 0);
     const result: Partial<X402PaymentRequirement> = {
       scheme: "x402",
       chainId: 2368,
@@ -24,10 +28,25 @@ export class X402PaymentHandler {
     for (const part of parts) {
       const [key, val] = part.split("=").map((v) => v.trim().replace(/^"|"$/g, ""));
       if (key === "payee") result.payee = val;
-      if (key === "amount") result.amount = BigInt(val);
+      if (key === "amount") {
+        if (!val || !/^\d+$/.test(val)) {
+          throw new Error(`Invalid x402 challenge: malformed amount "${val}"`);
+        }
+        result.amount = BigInt(val);
+      }
       if (key === "token") result.tokenAddress = val;
       if (key === "nonce") result.nonce = val;
-      if (key === "expiry") result.expiry = parseInt(val, 10);
+      if (key === "expiry") {
+        const parsed = parseInt(val, 10);
+        if (!Number.isFinite(parsed)) {
+          throw new Error(`Invalid x402 challenge: malformed expiry "${val}"`);
+        }
+        result.expiry = parsed;
+      }
+    }
+
+    if (!result.payee || result.amount === undefined || !result.nonce) {
+      throw new Error("Invalid x402 challenge: missing required payee, amount, or nonce");
     }
 
     return result as X402PaymentRequirement;
@@ -56,6 +75,11 @@ export class X402PaymentHandler {
    * Verifies receipt authenticity on payee side
    */
   public verifyReceipt(receipt: X402Receipt, req: X402PaymentRequirement): boolean {
+    if (!receipt || !req) return false;
+    if (!receipt.payee || !req.payee) return false;
+    if (typeof receipt.amount !== "bigint" || typeof req.amount !== "bigint") return false;
+    if (receipt.amount < 0n || req.amount < 0n) return false;
+    if (!Number.isFinite(req.expiry)) return false;
     if (receipt.payee.toLowerCase() !== req.payee.toLowerCase()) return false;
     if (receipt.amount < req.amount) return false;
     if (Date.now() > req.expiry) return false;
