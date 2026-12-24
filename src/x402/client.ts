@@ -26,23 +26,12 @@ export class X402PaymentHandler {
     };
 
     for (const part of parts) {
-      const [key, val] = part.split("=").map((v) => v.trim().replace(/^"|"$/g, ""));
+      const [key, val] = this.parseChallengePart(part);
       if (key === "payee") result.payee = val;
-      if (key === "amount") {
-        if (!val || !/^\d+$/.test(val)) {
-          throw new Error(`Invalid x402 challenge: malformed amount "${val}"`);
-        }
-        result.amount = BigInt(val);
-      }
+      if (key === "amount") result.amount = this.parseAmount(val);
       if (key === "token") result.tokenAddress = val;
       if (key === "nonce") result.nonce = val;
-      if (key === "expiry") {
-        const parsed = parseInt(val, 10);
-        if (!Number.isFinite(parsed)) {
-          throw new Error(`Invalid x402 challenge: malformed expiry "${val}"`);
-        }
-        result.expiry = parsed;
-      }
+      if (key === "expiry") result.expiry = this.parseExpiry(val);
     }
 
     if (!result.payee || result.amount === undefined || !result.nonce) {
@@ -50,6 +39,26 @@ export class X402PaymentHandler {
     }
 
     return result as X402PaymentRequirement;
+  }
+
+  private parseChallengePart(part: string): [string, string] {
+    const [key, val] = part.split("=").map((v) => v.trim().replace(/^"|"$/g, ""));
+    return [key, val];
+  }
+
+  private parseAmount(val: string): bigint {
+    if (!val || !/^\d+$/.test(val)) {
+      throw new Error(`Invalid x402 challenge: malformed amount "${val}"`);
+    }
+    return BigInt(val);
+  }
+
+  private parseExpiry(val: string): number {
+    const parsed = parseInt(val, 10);
+    if (!Number.isFinite(parsed)) {
+      throw new Error(`Invalid x402 challenge: malformed expiry "${val}"`);
+    }
+    return parsed;
   }
 
   /**
