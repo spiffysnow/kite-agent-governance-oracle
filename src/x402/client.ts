@@ -42,7 +42,17 @@ export class X402PaymentHandler {
   }
 
   private parseChallengePart(part: string): [string, string] {
-    const [key, val] = part.split("=").map((v) => v.trim().replace(/^"|"$/g, ""));
+    const separatorIndex = part.indexOf("=");
+    if (separatorIndex === -1) {
+      throw new Error(`Invalid x402 challenge: malformed part "${part}"`);
+    }
+
+    const key = part.slice(0, separatorIndex).trim();
+    const val = part.slice(separatorIndex + 1).trim().replace(/^"|"$/g, "");
+    if (key.length === 0) {
+      throw new Error(`Invalid x402 challenge: missing key in part "${part}"`);
+    }
+
     return [key, val];
   }
 
