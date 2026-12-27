@@ -1,17 +1,51 @@
 import crypto from "crypto";
 import { X402PaymentRequirement, X402Receipt } from "../types";
 
+/**
+ * Handles the client side of the x402 payment flow.
+ *
+ * An x402 challenge is delivered by a server as an HTTP `402 Payment Required`
+ * response carrying a `WWW-Authenticate` header. This class parses that header
+ * into a typed {@link X402PaymentRequirement}, produces a signed
+ * {@link X402Receipt} the payer can attach to the retried request, and offers a
+ * payee-side structural check for incoming receipts.
+ *
+ * @example
+ * ```ts
+ * const handler = new X402PaymentHandler(privateKey, accountAddress);
+ * const req = handler.parseChallenge(wwwAuthenticateHeader);
+ * const receipt = handler.generateReceipt(req);
+ * ```
+ */
 export class X402PaymentHandler {
   private readonly privateKey: string;
   public readonly accountAddress: string;
 
+  /**
+   * @param privateKey   Secret used as the HMAC key when signing receipts.
+   * @param accountAddress Payer address recorded on generated receipts.
+   */
   constructor(privateKey: string, accountAddress: string) {
     this.privateKey = privateKey;
     this.accountAddress = accountAddress;
   }
 
   /**
-   * Parse WWW-Authenticate header from HTTP 402 Payment Required response
+   * Parse the `WWW-Authenticate` header from an HTTP 402 Payment Required response.
+   *
+   * The header is expected to be a comma-separated list of `key=value` pairs,
+   * optionally with surrounding double quotes on the value, for example:
+   * `x402 payee=0xabc, amount=1000, token=0xdef, nonce=n1, expiry=1700000000000`.
+   *
+   * Recognized keys: `payee`, `amount`, `token`, `nonce`, `expiry`. Unknown keys
+   * are ignored. `scheme`, `chainId`, and `network` are populated with the
+   * Kite testnet defaults and may be overridden by callers afterwards.
+   *
+   * @param headerValue Raw `WWW-Authenticate` header value.
+   * @returns The parsed payment requirement.
+   * @throws Error if the header is empty, any part is malformed, `amount` or
+   *   `expiry` cannot be parsed, or a required field (`payee`, `amount`,
+   *   `nonce`) is missing.
    */
   public parseChallenge(headerValue: string): X402PaymentRequirement {
     if (typeof headerValue !== "string" || headerValue.trim().length === 0) {
@@ -41,6 +75,13 @@ export class X402PaymentHandler {
     return result as X402PaymentRequirement;
   }
 
+  /**
+   * Split a single `key=value` challenge part and strip optional quotes.
+   *
+   * @param part One comma-separated segment of the challenge header.
+   * @returns A `[key, value]` tuple with surrounding whitespace and quotes removed.
+   * @throws Error if the segment has no `=` separator or an empty key.
+   */
   private parseChallengePart(part: string): [string, string] {
     const separatorIndex = part.indexOf("=");
     if (separatorIndex === -1) {
@@ -56,6 +97,13 @@ export class X402PaymentHandler {
     return [key, val];
   }
 
+  /**
+   * Parse the challenge `amount` field as a non-negative integer.
+   *
+   * @param val Raw amount string.
+   * @returns The amount as a `bigint`.
+   * @throws Error if the value is empty or contains non-digit characters.
+   */
   private parseAmount(val: string): bigint {
     if (!val || !/^\d+$/.test(val)) {
       throw new Error(`Invalid x402 challenge: malformed amount "${val}"`);
@@ -63,6 +111,13 @@ export class X402PaymentHandler {
     return BigInt(val);
   }
 
+  /**
+   * Parse the challenge `expiry` field as an epoch timestamp in milliseconds.
+   *
+   * @param val Raw expiry string.
+   * @returns The expiry timestamp in milliseconds.
+   * @throws Error if the value is not a finite integer.
+   */
   private parseExpiry(val: string): number {
     const parsed = parseInt(val, 10);
     if (!Number.isFinite(parsed)) {
@@ -72,7 +127,14 @@ export class X402PaymentHandler {
   }
 
   /**
-   * Generates a signed cryptographic receipt satisfying the x402 challenge
+   * Generate a signed cryptographic receipt satisfying the x402 challenge.
+   *
+   * A random receipt id is minted and the signature is an HMAC-SHA256 over
+   * `receiptId:payer:payee:amount:nonce:timestamp`, keyed with the configured
+   * private key. The timestamp is milliseconds since the Unix epoch.
+   *
+   * @param req The challenge requirement the receipt is paying.
+   * @returns A receipt containing the payer, payee, amount, signature, and timestamp.
    */
   public generateReceipt(req: X402PaymentRequirement): X402Receipt {
     const receiptId = `rcpt_${crypto.randomBytes(12).toString("hex")}`;
@@ -91,7 +153,17 @@ export class X402PaymentHandler {
   }
 
   /**
-   * Verifies receipt authenticity on payee side
+   * Verify receipt authenticity on the payee side.
+   *
+   * Performs structural and policy checks: the receipt must reference the same
+   * payee as the requirement (case-insensitive), cover at least the required
+   * amount, carry a non-empty signature, and the requirement must not be
+   * expired. Note that this method does not recompute the HMAC signature; it
+   * only asserts that a signature is present.
+   *
+   * @param receipt Receipt presented by the payer.
+   * @param req The original challenge requirement.
+   * @returns `true` if the receipt satisfies the requirement, otherwise `false`.
    */
   public verifyReceipt(receipt: X402Receipt, req: X402PaymentRequirement): boolean {
     if (!receipt || !req) return false;
