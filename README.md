@@ -39,6 +39,16 @@
 [ AgentGovernanceOracle Verified Execution & State Anchor ]
 ```
 
+### 🔍 How Verification Works
+
+Every protected operation follows the same three-step handshake, so integrators can reason about it deterministically:
+
+1. **Challenge** — An unpaid request receives `402 Payment Required` with an `x402` challenge describing the required amount and settlement account.
+2. **Receipt** — The client signs the challenge on Kite Chain and replays the request with the signature in the `X-Payment-Receipt` header.
+3. **Anchor** — `AgentGovernanceOracle` verifies the receipt, executes the operation, and returns a `payloadDigest` that commits to the request parameters and result.
+
+Assert on `result.payloadDigest` when you need an auditable, tamper-evident reference for a completed operation.
+
 ---
 
 ## 📦 Installation
