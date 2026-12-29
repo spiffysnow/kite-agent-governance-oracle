@@ -3,6 +3,10 @@ import { AgentGovernanceOracle } from "../src/core/engine";
 import { X402PaymentHandler } from "../src/x402/client";
 import { X402PaymentRequirement } from "../src/types";
 
+function isExpired(requirement: X402PaymentRequirement, now: number = Date.now()): boolean {
+  return requirement.expiry <= now;
+}
+
 function runTests() {
   console.log("Running test suite for kite-agent-governance-oracle...");
 
@@ -35,9 +39,21 @@ function runTests() {
     expiry: Date.now() + 60000,
   };
 
+  assert.strictEqual(isExpired(requirement), false);
+
   const receipt = handler.generateReceipt(requirement);
   assert.strictEqual(receipt.payer, config.accountAddress);
   assert.ok(handler.verifyReceipt(receipt, requirement));
+
+  // Test 2b: Expired requirement must not verify
+  const expiredRequirement: X402PaymentRequirement = {
+    ...requirement,
+    nonce: "nonce-expired",
+    expiry: Date.now() - 1000,
+  };
+  assert.strictEqual(isExpired(expiredRequirement), true);
+  const expiredReceipt = handler.generateReceipt(expiredRequirement);
+  assert.strictEqual(handler.verifyReceipt(expiredReceipt, expiredRequirement), false);
 
   // Test 3: Verified operation processing
   const verifiedOp = engine.processOperation({ action: "paid_execution" }, receipt);
