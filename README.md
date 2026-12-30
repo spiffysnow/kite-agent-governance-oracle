@@ -3,7 +3,7 @@
 [![KiteAI Ecosystem](https://img.shields.io/badge/Ecosystem-KiteAI-blue.svg)](https://gokite.ai)
 [![Protocol](https://img.shields.io/badge/Protocol-x402-purple.svg)](https://x402.org)
 [![Network](https://img.shields.io/badge/Network-Kite_Testnet_(2368)-green.svg)](https://rpc-testnet.gokite.ai)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![License](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 > Automated DAO Proposal Sentiment Analyzer and Autonomous Execution Delegate Bot
 
@@ -44,10 +44,18 @@
 Every protected operation follows the same three-step handshake, so integrators can reason about it deterministically:
 
 1. **Challenge** — An unpaid request receives `402 Payment Required` with an `x402` challenge describing the required amount and settlement account.
-2. **Receipt** — The client signs the challenge on Kite Chain and replays the request with the signature in the `X-Payment-Receipt` header.
+2. **Receipt** — The client signs the challenge on Kite Chain and replays the request with the signature in the `X-Payment-Receipt` header. The header must contain exactly one non-empty signature value; empty, whitespace-only, or duplicated receipt headers are rejected before any operation runs.
 3. **Anchor** — `AgentGovernanceOracle` verifies the receipt, executes the operation, and returns a `payloadDigest` that commits to the request parameters and result.
 
-Assert on `result.payloadDigest` when you need an auditable, tamper-evident reference for a completed operation.
+Assert on `result.payloadDigest` when you need an auditable, tamper-evident reference for a completed operation. A `payloadDigest` is only produced for verified executions — treat a missing digest as a failed verification rather than a successful no-op.
+
+### 🛡️ Failure Handling
+
+Each handshake step fails closed, so clients can branch on the outcome without guessing:
+
+* **Challenge** — A missing or expired challenge is never treated as paid; the gateway re-issues `402 Payment Required`.
+* **Receipt** — A malformed, empty, or duplicated `X-Payment-Receipt` header is rejected with a client error and no state change.
+* **Anchor** — If verification cannot complete within `timeoutMs`, the operation is aborted and no digest is returned.
 
 ---
 
