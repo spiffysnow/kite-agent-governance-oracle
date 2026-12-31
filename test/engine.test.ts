@@ -4,6 +4,9 @@ import { X402PaymentHandler } from "../src/x402/client";
 import { X402PaymentRequirement } from "../src/types";
 
 function isExpired(requirement: X402PaymentRequirement, now: number = Date.now()): boolean {
+  if (typeof requirement.expiry !== "number" || !Number.isFinite(requirement.expiry)) {
+    return true;
+  }
   return requirement.expiry <= now;
 }
 
@@ -54,6 +57,16 @@ function runTests() {
   assert.strictEqual(isExpired(expiredRequirement), true);
   const expiredReceipt = handler.generateReceipt(expiredRequirement);
   assert.strictEqual(handler.verifyReceipt(expiredReceipt, expiredRequirement), false);
+
+  // Test 2c: Missing/non-numeric expiry must be treated as expired
+  const malformedRequirement: X402PaymentRequirement = {
+    ...requirement,
+    nonce: "nonce-malformed",
+    expiry: undefined as unknown as number,
+  };
+  assert.strictEqual(isExpired(malformedRequirement), true);
+  const malformedReceipt = handler.generateReceipt(malformedRequirement);
+  assert.strictEqual(handler.verifyReceipt(malformedReceipt, malformedRequirement), false);
 
   // Test 3: Verified operation processing
   const verifiedOp = engine.processOperation({ action: "paid_execution" }, receipt);
