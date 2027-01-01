@@ -48,4 +48,34 @@ export class AgentGovernanceOracle {
     }
     return { totalRecords: this.records.size, verifiedCount: verified };
   }
+
+  /**
+   * Lightweight edge-case self-check for processOperation.
+   * Verifies digest stability and receipt-driven status transitions.
+   */
+  public _selfTest(): void {
+    const payload = { proposalId: 42, vote: "for" };
+    const expectedDigest = crypto
+      .createHash("sha256")
+      .update(JSON.stringify(payload))
+      .digest("hex");
+
+    const pending = this.processOperation(payload);
+    if (pending.status !== "PENDING") {
+      throw new Error("_selfTest: expected PENDING status without receipt");
+    }
+    if (pending.payloadDigest !== expectedDigest) {
+      throw new Error("_selfTest: payload digest mismatch");
+    }
+
+    const verified = this.processOperation(payload, { txHash: "0xdeadbeef" } as X402Receipt);
+    if (verified.status !== "VERIFIED") {
+      throw new Error("_selfTest: expected VERIFIED status with receipt");
+    }
+
+    const stats = this.getStats();
+    if (stats.verifiedCount < 1 || stats.totalRecords < 2) {
+      throw new Error("_selfTest: stats did not account for processed records");
+    }
+  }
 }
