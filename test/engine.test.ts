@@ -3,6 +3,18 @@ import { AgentGovernanceOracle } from "../src/core/engine";
 import { X402PaymentHandler } from "../src/x402/client";
 import { X402PaymentRequirement } from "../src/types";
 
+/**
+ * Determine whether an x402 payment requirement has expired.
+ *
+ * A requirement is considered expired if its `expiry` field is missing,
+ * non-numeric, non-finite, or less than or equal to `now`. Callers rely on
+ * this fail-closed behavior so malformed requirements can never be accepted
+ * as still valid.
+ *
+ * @param requirement - The x402 payment requirement to inspect.
+ * @param now - Current timestamp in milliseconds; defaults to `Date.now()`.
+ * @returns `true` when the requirement is expired or has an invalid expiry.
+ */
 function isExpired(requirement: X402PaymentRequirement, now: number = Date.now()): boolean {
   if (typeof requirement.expiry !== "number" || !Number.isFinite(requirement.expiry)) {
     return true;
@@ -10,6 +22,16 @@ function isExpired(requirement: X402PaymentRequirement, now: number = Date.now()
   return requirement.expiry <= now;
 }
 
+/**
+ * Execute the end-to-end test suite for kite-agent-governance-oracle.
+ *
+ * Covers three flows:
+ * 1. Operation processing creates a `PENDING` record with an `op_` prefixed id.
+ * 2. x402 receipt generation and verification for valid, expired, and
+ *    malformed payment requirements (expired/malformed must not verify).
+ * 3. Processing an operation with a verified receipt transitions it to
+ *    `VERIFIED` and updates aggregate engine stats.
+ */
 function runTests() {
   console.log("Running test suite for kite-agent-governance-oracle...");
 
